@@ -195,6 +195,7 @@ public class JMusicBot
                         new PingCommand(),
                         new SettingsCmd(bot),
                         
+                        new ControlCmd(bot),
                         new LyricsCmd(bot),
                         new NowplayingCmd(bot),
                         new PlayCmd(bot),

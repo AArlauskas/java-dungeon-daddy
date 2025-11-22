@@ -171,6 +171,16 @@ public class AudioHandler extends AudioEventAdapter implements AudioSendHandler
     @Override
     public void onTrackEnd(AudioPlayer player, AudioTrack track, AudioTrackEndReason endReason) 
     {
+        // Check if the track is set to loop
+        if(endReason == AudioTrackEndReason.FINISHED && track.getUserData() instanceof Boolean && (Boolean) track.getUserData())
+        {
+            // Loop the current track
+            AudioTrack clone = track.makeClone();
+            clone.setUserData(true); // Keep loop enabled
+            player.playTrack(clone);
+            return;
+        }
+        
         RepeatMode repeatMode = manager.getBot().getSettingsManager().getSettings(guildId).getRepeatMode();
         // if the track ended normally, and we're in repeat mode, re-add it to the queue
         if(endReason==AudioTrackEndReason.FINISHED && repeatMode != RepeatMode.OFF)

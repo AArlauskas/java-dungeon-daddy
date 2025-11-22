@@ -89,7 +89,11 @@ public class PlayCmd extends MusicCommand
         String args = event.getArgs().startsWith("<") && event.getArgs().endsWith(">") 
                 ? event.getArgs().substring(1,event.getArgs().length()-1) 
                 : event.getArgs().isEmpty() ? event.getMessage().getAttachments().get(0).getUrl() : event.getArgs();
-        event.reply(loadingEmoji+" Loading... `["+args+"]`", m -> bot.getPlayerManager().loadItemOrdered(event.getGuild(), args, new ResultHandler(m,event,false)));
+        
+        // Always play instantly
+        boolean instantPlay = true;
+        
+        event.reply(loadingEmoji+" Loading... `["+args+"]`", m -> bot.getPlayerManager().loadItemOrdered(event.getGuild(), args, new ResultHandler(m,event,false,instantPlay)));
     }
     
     private class ResultHandler implements AudioLoadResultHandler
@@ -97,12 +101,19 @@ public class PlayCmd extends MusicCommand
         private final Message m;
         private final CommandEvent event;
         private final boolean ytsearch;
+        private final boolean instantPlay;
         
         private ResultHandler(Message m, CommandEvent event, boolean ytsearch)
+        {
+            this(m, event, ytsearch, false);
+        }
+        
+        private ResultHandler(Message m, CommandEvent event, boolean ytsearch, boolean instantPlay)
         {
             this.m = m;
             this.event = event;
             this.ytsearch = ytsearch;
+            this.instantPlay = instantPlay;
         }
         
         private void loadSingle(AudioTrack track, AudioPlaylist playlist)
@@ -114,28 +125,45 @@ public class PlayCmd extends MusicCommand
                 return;
             }
             AudioHandler handler = (AudioHandler)event.getGuild().getAudioManager().getSendingHandler();
-            int pos = handler.addTrack(new QueuedTrack(track, RequestMetadata.fromResultHandler(track, event)))+1;
-            String addMsg = FormatUtil.filter(event.getClient().getSuccess()+" Added **"+track.getInfo().title
-                    +"** (`"+ TimeUtil.formatTime(track.getDuration())+"`) "+(pos==0?"to begin playing":" to the queue at position "+pos));
-            if(playlist==null || !event.getSelfMember().hasPermission(event.getTextChannel(), Permission.MESSAGE_ADD_REACTION))
+            
+            if(instantPlay)
+            {
+                // Add to front and skip current track
+                handler.addTrackToFront(new QueuedTrack(track, RequestMetadata.fromResultHandler(track, event)));
+                if(handler.getPlayer().getPlayingTrack() != null)
+                {
+                    handler.getPlayer().stopTrack();
+                }
+                String addMsg = FormatUtil.filter(event.getClient().getSuccess()+" Now playing **"+track.getInfo().title
+                        +"** (`"+ TimeUtil.formatTime(track.getDuration())+"`)");;
                 m.editMessage(addMsg).queue();
+            }
             else
             {
-                new ButtonMenu.Builder()
-                        .setText(addMsg+"\n"+event.getClient().getWarning()+" This track has a playlist of **"+playlist.getTracks().size()+"** tracks attached. Select "+LOAD+" to load playlist.")
-                        .setChoices(LOAD, CANCEL)
-                        .setEventWaiter(bot.getWaiter())
-                        .setTimeout(30, TimeUnit.SECONDS)
-                        .setAction(re ->
-                        {
-                            if(re.getName().equals(LOAD))
-                                m.editMessage(addMsg+"\n"+event.getClient().getSuccess()+" Loaded **"+loadPlaylist(playlist, track)+"** additional tracks!").queue();
-                            else
-                                m.editMessage(addMsg).queue();
-                        }).setFinalAction(m ->
-                        {
-                            try{ m.clearReactions().queue(); }catch(PermissionException ignore) {}
-                        }).build().display(m);
+                // Normal behavior - add to queue
+                int pos = handler.addTrack(new QueuedTrack(track, RequestMetadata.fromResultHandler(track, event)))+1;
+                String addMsg = FormatUtil.filter(event.getClient().getSuccess()+" Added **"+track.getInfo().title
+                        +"** (`"+ TimeUtil.formatTime(track.getDuration())+"`) "+(pos==0?"to begin playing":" to the queue at position "+pos));
+                if(playlist==null || !event.getSelfMember().hasPermission(event.getTextChannel(), Permission.MESSAGE_ADD_REACTION))
+                    m.editMessage(addMsg).queue();
+                else
+                {
+                    new ButtonMenu.Builder()
+                            .setText(addMsg+"\n"+event.getClient().getWarning()+" This track has a playlist of **"+playlist.getTracks().size()+"** tracks attached. Select "+LOAD+" to load playlist.")
+                            .setChoices(LOAD, CANCEL)
+                            .setEventWaiter(bot.getWaiter())
+                            .setTimeout(30, TimeUnit.SECONDS)
+                            .setAction(re ->
+                            {
+                                if(re.getName().equals(LOAD))
+                                    m.editMessage(addMsg+"\n"+event.getClient().getSuccess()+" Loaded **"+loadPlaylist(playlist, track)+"** additional tracks!").queue();
+                                else
+                                    m.editMessage(addMsg).queue();
+                            }).setFinalAction(m ->
+                            {
+                                try{ m.clearReactions().queue(); }catch(PermissionException ignore) {}
+                            }).build().display(m);
+                }
             }
         }
         
@@ -202,7 +230,7 @@ public class PlayCmd extends MusicCommand
             if(ytsearch)
                 m.editMessage(FormatUtil.filter(event.getClient().getWarning()+" No results found for `"+event.getArgs()+"`.")).queue();
             else
-                bot.getPlayerManager().loadItemOrdered(event.getGuild(), "ytsearch:"+event.getArgs(), new ResultHandler(m,event,true));
+                bot.getPlayerManager().loadItemOrdered(event.getGuild(), "ytsearch:"+event.getArgs(), new ResultHandler(m,event,true,instantPlay));
         }
 
         @Override
